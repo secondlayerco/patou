@@ -23,6 +23,16 @@ shortcuts to it on upgrade.
 
 The first time you dictate, macOS asks to let **Herdr** use the microphone.
 
+## Uninstall
+
+```sh
+./uninstall.sh
+```
+
+Removes the model (`~/.local/share/patou`, ~1.5 GB), session logs, settings,
+the mod link and the Toggle Shortcut in `keys.json` (backed up first).
+whisper.cpp and sox stay installed: `brew uninstall whisper.cpp sox`.
+
 ## Use
 
 1. Focus a terminal (a shell, Claude Code, …).
