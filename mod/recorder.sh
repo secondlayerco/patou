@@ -84,9 +84,10 @@ finish() { # finish <state> [error]: the last status, then exit
 cleanup() {
   [[ -n "$FINISHED" ]] || status error "The recorder stopped unexpectedly (see $SESSION)."
   [[ -n "$REC" ]] && kill "$REC" 2>/dev/null
+  [[ -n "$PREVIEW_PID" ]] && kill "$PREVIEW_PID" 2>/dev/null
   [[ -n "$SERVER" ]] && kill "$SERVER" 2>/dev/null
   unduck
-  rm -rf "$AUDIO" "$SESSION/preview.wav"
+  rm -rf "$AUDIO" "$SESSION/preview.wav" "$SESSION/draft.txt"
 }
 trap cleanup EXIT
 trap ':' INT # stopping goes through the stop file, so a stray ctrl+c can't skip the flush
@@ -111,7 +112,7 @@ send() { # send <bytes>: exactly these bytes, as if typed
   [[ "$(target_field "$info" state)" == "live" ]] || return 1
   cols=$(target_field "$info" cols)
   rows=$(target_field "$info" rows)
-  { sleep 0.3; printf '%s' "$1"; sleep 0.3; printf '\034'; } |
+  { printf '%s' "$1"; sleep 0.1; printf '\034'; } | # 0.1 s lets the text go out before detaching
     script -q /dev/null /bin/sh -c 'stty cols "$1" rows "$2"; exec "$3" attach "$4"' \
       sh "${cols:-80}" "${rows:-24}" "$HC" "$TARGET" >/dev/null 2>&1
 }
@@ -141,6 +142,7 @@ process() { # process [all]
   local n=${#files[@]}
   [[ "${1:-}" == all ]] || unset "files[$((n - 1))]"
   ((${#files[@]})) || return 0
+  preview_cancel # an Utterance ended: its final text replaces any draft
   for f in "${files[@]}"; do
     # Skip fragments shorter than ~0.25 s (16 kHz, 16-bit mono).
     if (($(stat -f %z "$f") > 8044)); then
@@ -164,10 +166,37 @@ process() { # process [all]
 # Live draft for the Recording Indicator: re-transcribe the Utterance still
 # being recorded (the newest file) whenever ~0.5 s more audio has arrived.
 # Nothing is typed; the final text is delivered by process() after the pause.
+# Drafts run in the background, one at a time, and are cancelled as soon as
+# an Utterance ends, so the final transcription never waits behind a draft
+# (whisper-server stops work on a request whose client disconnected).
 PREVIEW_FILE=""
 PREVIEW_SIZE=0
+PREVIEW_PID=""
+
+preview_cancel() {
+  [[ -n "$PREVIEW_PID" ]] || return 0
+  kill "$PREVIEW_PID" 2>/dev/null
+  wait "$PREVIEW_PID" 2>/dev/null
+  PREVIEW_PID=""
+  rm -f "$SESSION/preview.wav" "$SESSION/draft.txt"
+}
+
+preview_collect() { # take a finished draft, if its Utterance is still being spoken
+  [[ -n "$PREVIEW_PID" ]] || return 0
+  kill -0 "$PREVIEW_PID" 2>/dev/null && return 0
+  wait "$PREVIEW_PID" 2>/dev/null
+  PREVIEW_PID=""
+  if [[ -f "$PREVIEW_FILE" && -f "$SESSION/draft.txt" ]]; then
+    DRAFT=$(clean <"$SESSION/draft.txt")
+    status listening
+  fi
+  rm -f "$SESSION/preview.wav" "$SESSION/draft.txt"
+}
+
 preview() {
-  local files=() f size text
+  local files=() f size
+  preview_collect
+  [[ -z "$PREVIEW_PID" ]] || return 0
   shopt -s nullglob
   files=("$AUDIO"/u*.wav)
   shopt -u nullglob
@@ -179,11 +208,9 @@ preview() {
   ((size > 16044 && size - PREVIEW_SIZE >= 16000)) || return 0
   PREVIEW_SIZE=$size
   sox -q --ignore-length "$f" "$SESSION/preview.wav" 2>/dev/null || return 0
-  text=$(transcribe "$SESSION/preview.wav" | clean)
-  rm -f "$SESSION/preview.wav"
-  [[ -f "$f" ]] || return 0 # completed meanwhile; process() has the final text
-  DRAFT=$text
-  status listening
+  curl -sf --max-time 60 "http://127.0.0.1:$PORT/inference" -o "$SESSION/draft.txt" \
+    -F "file=@$SESSION/preview.wav" -F response_format=text -F temperature=0.0 &
+  PREVIEW_PID=$!
 }
 
 free_port() {
@@ -244,6 +271,7 @@ done
 # --- flush ------------------------------------------------------------------
 
 status flushing
+preview_cancel
 kill -TERM "$REC" 2>/dev/null # sox closes the current file cleanly (background jobs ignore INT)
 wait "$REC" 2>/dev/null
 REC=""
