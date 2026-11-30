@@ -3,12 +3,13 @@
 // This window is the Recording Indicator. Opening it starts a Recording
 // Session for the terminal focused at that moment (the Target Pane);
 // closing it, by the Toggle Shortcut ("mod.open:patou") or its ✕, stops it.
+// The Submit shortcut ("patou.submit") stops it and then presses Enter.
 // The Recorder (recorder.sh) runs as a background process of the app and
 // reports through a status file in its session folder.
 
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, checking, closeOverlay, exec, focused, home, notify, props, readTextFile, setWindowTitle, theme } from "herdr";
+import { appHome, checking, closeOverlay, exec, focused, home, nextCommand, notify, props, readTextFile, setWindowTitle, theme } from "herdr";
 
 const LABELS = {
   starting: "Starting…",
@@ -45,6 +46,14 @@ export default class Patou extends View {
       return;
     }
     setWindowTitle("● REC · Herdr");
+    // "patou.submit" (the Submit shortcut) reaches only an open indicator, so
+    // with no Recording Session it does nothing.
+    cx.spawn(async (cx) => {
+      for (;;) {
+        if ((await nextCommand()) === "submit") await this.submit();
+        cx.notify();
+      }
+    });
     cx.spawn(async (cx) => {
       try {
         await this.start();
@@ -67,7 +76,18 @@ export default class Patou extends View {
     // silence without a permission prompt. Detached, so exec returns at once.
     const r = await exec("/bin/sh", ["-c", 'nohup "$0" "$1" "$2" </dev/null >"$2/recorder.log" 2>&1 &', recorder, this.target, session]);
     if (r.code !== 0) throw new Error(r.stderr.trim() || "could not start the recorder");
-    if (this.closing) await this.stop();
+    if (this.closing) {
+      if (this.submitting) await exec("touch", [`${session}/submit`]);
+      await this.stop();
+    }
+  }
+
+  // Stop, and have the Recorder press Enter after the last words are typed.
+  async submit() {
+    if (this.closing) return;
+    this.submitting = true;
+    if (this.session) await exec("touch", [`${this.session}/submit`]);
+    this.quit();
   }
 
   poll(cx) {

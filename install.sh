@@ -3,14 +3,16 @@
 #   1. checks whisper.cpp and sox are installed
 #   2. downloads and verifies the Whisper model (English medium, ~1.5 GB)
 #   3. links the mod into ~/.config/herdr-app/mods/patou
-#   4. binds the Toggle Shortcut in keys.json (default alt-/, Option-/)
+#   4. binds the shortcuts in keys.json: Toggle (default alt-/, Option-/) and
+#      Submit (default alt-enter, Option-Enter: stop, then press Enter)
 #
-# Env: PATOU_KEY (shortcut), HERDR_APP_HOME (Herdr's folder).
+# Env: PATOU_KEY, PATOU_SUBMIT_KEY (shortcuts), HERDR_APP_HOME (Herdr's folder).
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")" && pwd)
 APP_HOME=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
 KEY=${PATOU_KEY:-alt-/}
+SUBMIT_KEY=${PATOU_SUBMIT_KEY:-alt-enter}
 MODEL_DIR=$HOME/.local/share/patou/models
 MODEL=$MODEL_DIR/ggml-medium.en.bin
 MODEL_URL=https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.en.bin
@@ -52,30 +54,33 @@ fi
 ln -sfn "$REPO/mod" "$LINK"
 echo "$LINK -> $REPO/mod"
 
-step "Binding $KEY"
+step "Binding $KEY (toggle) and $SUBMIT_KEY (submit)"
 KEYS=$APP_HOME/keys.json
-python3 -I - "$KEYS" "$KEY" <<'PY'
+python3 -I - "$KEYS" "$KEY" "$SUBMIT_KEY" <<'PY'
 import json, os, shutil, sys, time
-path, key = sys.argv[1], sys.argv[2]
-action = "mod.open:patou"
+path, toggle, submit = sys.argv[1:4]
 data = json.load(open(path)) if os.path.exists(path) else {}
 glob = data.setdefault("global", {})
-current = glob.get(key)
-if current == action:
-    print("already bound")
-    sys.exit(0)
-if current is not None:
-    print(f"{key} is already bound to {current!r}; not changed. Re-run with PATOU_KEY=<another key>.")
-    sys.exit(0)
-if os.path.exists(path):
-    shutil.copy(path, f"{path}.before-patou-{int(time.time())}")
-glob[key] = action
-tmp = path + ".tmp"
-with open(tmp, "w") as f:
-    json.dump(data, f, indent=2, ensure_ascii=False)
-    f.write("\n")
-os.replace(tmp, path)
-print(f"bound {key} -> {action} (backup saved next to keys.json)")
+changed = False
+for key, action, env in ((toggle, "mod.open:patou", "PATOU_KEY"), (submit, "patou.submit", "PATOU_SUBMIT_KEY")):
+    current = glob.get(key)
+    if current == action:
+        print(f"{key}: already bound")
+    elif current is not None:
+        print(f"{key} is already bound to {current!r}; not changed. Re-run with {env}=<another key>.")
+    else:
+        glob[key] = action
+        changed = True
+        print(f"bound {key} -> {action}")
+if changed:
+    if os.path.exists(path):
+        shutil.copy(path, f"{path}.before-patou-{int(time.time())}")
+        print("(backup saved next to keys.json)")
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
 PY
 [[ -f "$APP_HOME/keys.error" ]] && { cat "$APP_HOME/keys.error"; die "Herdr rejected keys.json"; }
 
@@ -84,5 +89,6 @@ if command -v herdr-app >/dev/null; then
   herdr-app check "$LINK"
 fi
 
-printf '\nDone. Focus a terminal in Herdr and press %s to start dictating, again to stop.\n' "$KEY"
+printf '\nDone. Focus a terminal in Herdr and press %s to start dictating, again to stop\n' "$KEY"
+printf '(or %s to stop and press Enter).\n' "$SUBMIT_KEY"
 printf 'The first time, macOS asks to let "Herdr" use the microphone.\n'

@@ -19,12 +19,20 @@ _Avoid_: chunk, segment, phrase
 **Flush**
 On stopping, transcribing and delivering whatever speech has been captured but not yet delivered, before the Recording Session ends.
 
+**Submit**
+Stopping a Recording Session and, after the Flush, pressing Enter once in the Target Pane. It is the only way Patou ever presses Enter, and does nothing when no Recording Session is active.
+_Avoid_: send, stop and send
+
 **Recording Indicator**
 The small floating window visible during a Recording Session that tells the user recording is ongoing. It is open exactly while the Recording Session lasts: closing it stops the session.
 _Avoid_: status bar, popup
 
 **Recorder**
 The background worker that listens to the microphone, turns speech into Utterances and delivers them to the Target Pane. It runs on behalf of exactly one Recording Session.
+
+**Ducking**
+Lowering the computer's sound output for the whole Recording Session, so music or videos don't drown out the user's voice, and restoring it afterwards unless the user changed it in the meantime.
+_Avoid_: muting, pausing
 
 **Model**
 The Whisper speech-recognition weights used for transcription. The default is the English-only medium model.

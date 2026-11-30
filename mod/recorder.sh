@@ -20,6 +20,7 @@ MODEL=${PATOU_MODEL:-$HOME/.local/share/patou/models/ggml-medium.en.bin}
 LANGUAGE=${PATOU_LANGUAGE:-en}
 SILENCE_LEVEL=${PATOU_SILENCE_LEVEL:-1%}  # below this counts as silence
 PAUSE=${PATOU_PAUSE_SECONDS:-0.8}         # this much silence ends an Utterance
+DUCK=${PATOU_DUCK:-10}                    # sound output during dictation, % of current (100: off)
 [[ -n "${PATOU_DEVICE:-}" ]] && export AUDIODEV="$PATOU_DEVICE"
 
 HC=$(command -v hc || echo "$HOME/.local/bin/hc")
@@ -28,6 +29,43 @@ LAST=""
 DRAFT="" # live transcription of the Utterance still being spoken
 SERVER=""
 REC=""
+
+# --- Ducking ----------------------------------------------------------------
+# The original volume is saved in DUCK_FILE ("<original> <ducked> <pid>") before
+# lowering it, so a session that dies without restoring is repaired by the next
+# one (or by uninstall.sh). Only the session that ducked restores.
+DUCK_FILE=$(dirname "$SESSION")/duck
+volume() { osascript -e 'output volume of (get volume settings)' 2>/dev/null; }
+set_volume() { osascript -e "set volume output volume $1" >/dev/null 2>&1; }
+
+restore_volume() { # restore_volume <original> <ducked>: unless the user changed it since
+  [[ "$(volume)" == "$2" ]] && set_volume "$1"
+}
+
+duck() {
+  local orig ducked pid now
+  ((DUCK < 100)) || return 0
+  if [[ -f "$DUCK_FILE" ]]; then
+    read -r orig ducked pid <"$DUCK_FILE"
+    kill -0 "$pid" 2>/dev/null && return 0 # another session is still ducking
+    restore_volume "$orig" "$ducked"        # left over from a session that died
+    rm -f "$DUCK_FILE"
+  fi
+  [[ "$(osascript -e 'output muted of (get volume settings)' 2>/dev/null)" == false ]] || return 0
+  now=$(volume)
+  [[ "$now" =~ ^[0-9]+$ ]] && ((now > 0)) || return 0 # muted, silent, or no volume control
+  set_volume $((now * DUCK / 100))
+  echo "$now $(volume) $$" >"$DUCK_FILE"
+}
+
+unduck() {
+  local orig ducked pid
+  [[ -f "$DUCK_FILE" ]] || return 0
+  read -r orig ducked pid <"$DUCK_FILE"
+  [[ "$pid" == "$$" ]] || return 0
+  restore_volume "$orig" "$ducked"
+  rm -f "$DUCK_FILE"
+}
 
 status() { # status <state> [error]
   printf 'state=%s\nlast=%s\ndraft=%s\nerror=%s\n' "$1" "$LAST" "$DRAFT" "${2:-}" >"$SESSION/status.tmp" &&
@@ -45,6 +83,7 @@ cleanup() {
   [[ -n "$FINISHED" ]] || status error "The recorder stopped unexpectedly (see $SESSION)."
   [[ -n "$REC" ]] && kill "$REC" 2>/dev/null
   [[ -n "$SERVER" ]] && kill "$SERVER" 2>/dev/null
+  unduck
   rm -rf "$AUDIO" "$SESSION/preview.wav"
 }
 trap cleanup EXIT
@@ -64,16 +103,18 @@ target_alive() {
 
 # Types text into the Target Pane by attaching to it through a pseudo-terminal
 # sized like the pane, so the pane is not resized. ctrl+\ detaches.
-deliver() {
-  local text=$1 info cols rows
+send() { # send <bytes>: exactly these bytes, as if typed
+  local info cols rows
   info=$("$HC" get "$TARGET" --json 2>/dev/null) || return 1
   [[ "$(target_field "$info" state)" == "live" ]] || return 1
   cols=$(target_field "$info" cols)
   rows=$(target_field "$info" rows)
-  { sleep 0.3; printf '%s ' "$text"; sleep 0.3; printf '\034'; } |
+  { sleep 0.3; printf '%s' "$1"; sleep 0.3; printf '\034'; } |
     script -q /dev/null /bin/sh -c 'stty cols "$1" rows "$2"; exec "$3" attach "$4"' \
       sh "${cols:-80}" "${rows:-24}" "$HC" "$TARGET" >/dev/null 2>&1
 }
+
+deliver() { send "$1 "; } # an Utterance, then a space; never Enter
 
 # Whisper's notes about non-speech ([BLANK_AUDIO], (keyboard clicking)) are
 # dropped; control characters are removed so nothing can act as Enter.
@@ -155,6 +196,11 @@ free_port() {
 mkdir -p "$AUDIO"
 # Session folders keep logs for debugging; drop the ones older than a day.
 find "$(dirname "$SESSION")" -mindepth 1 -maxdepth 1 -type d -mtime +1 -exec rm -rf {} + 2>/dev/null
+# A Recorder killed outright (crash, kill -9) leaves its whisper-server and rec
+# running with no parent; stop those orphans (~2 GB of memory each server).
+for pid in $(pgrep -f "whisper-server -m $MODEL|rec -q .*$(dirname "$SESSION")/"); do
+  [[ "$(ps -o ppid= -p "$pid" | tr -d ' ')" == 1 ]] && kill "$pid" 2>/dev/null
+done
 status loading
 [[ -f "$MODEL" ]] || fail "Model not found at $MODEL. Run install.sh."
 command -v whisper-server >/dev/null || fail "whisper-server not found. Run: brew install whisper.cpp"
@@ -170,6 +216,7 @@ rec -q -c 1 -r 16000 -b 16 "$AUDIO/u.wav" \
   silence 1 0.1 "$SILENCE_LEVEL" 1 "$PAUSE" "$SILENCE_LEVEL" : newfile : restart \
   2>"$SESSION/rec.log" &
 REC=$!
+duck
 
 until curl -s -o /dev/null "http://127.0.0.1:$PORT/"; do
   kill -0 "$SERVER" 2>/dev/null || fail "whisper-server stopped: $(tail -n 3 "$SESSION/server.log" | tr '\n' ' ')"
@@ -198,4 +245,9 @@ kill -TERM "$REC" 2>/dev/null # sox closes the current file cleanly (background 
 wait "$REC" 2>/dev/null
 REC=""
 process all || finish gone
+# Submit: the session was stopped with the submit shortcut, so press Enter
+# once, after everything has been typed. The only place Patou presses Enter.
+if [[ -f "$SESSION/submit" ]]; then
+  send $'\r' || finish gone
+fi
 finish stopped
