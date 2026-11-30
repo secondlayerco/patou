@@ -3,13 +3,17 @@
 // This window is the Recording Indicator. Opening it starts a Recording
 // Session for the terminal focused at that moment (the Target Pane);
 // closing it, by the Toggle Shortcut ("mod.open:patou") or its ✕, stops it.
-// The Submit shortcut ("patou.submit") stops it and then presses Enter.
+// When the Target Pane is an agent and the user sends their prompt (its turn
+// count goes up, or it starts working), the session ends at once, dropping
+// speech not typed yet: it would land in the agent's next prompt.
 // The Recorder (recorder.sh) runs as a background process of the app and
 // reports through a status file in its session folder.
 
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, checking, closeOverlay, exec, focused, home, nextCommand, notify, props, readTextFile, setWindowTitle, theme } from "herdr";
+import { appHome, checking, closeOverlay, exec, focused, home, notify, props, readTextFile, setWindowTitle, terminals, theme } from "herdr";
+
+const targetInfo = (address) => terminals().find((t) => t.address === address) ?? null;
 
 const LABELS = {
   starting: "Starting…",
@@ -45,15 +49,10 @@ export default class Patou extends View {
       this.quit();
       return;
     }
+    const info = targetInfo(this.target);
+    this.startTurn = info?.turn ?? null;
+    this.startStatus = info?.status ?? null;
     setWindowTitle("● REC · Herdr");
-    // "patou.submit" (the Submit shortcut) reaches only an open indicator, so
-    // with no Recording Session it does nothing.
-    cx.spawn(async (cx) => {
-      for (;;) {
-        if ((await nextCommand()) === "submit") await this.submit();
-        cx.notify();
-      }
-    });
     cx.spawn(async (cx) => {
       try {
         await this.start();
@@ -76,23 +75,28 @@ export default class Patou extends View {
     // silence without a permission prompt. Detached, so exec returns at once.
     const r = await exec("/bin/sh", ["-c", 'nohup "$0" "$1" "$2" </dev/null >"$2/recorder.log" 2>&1 &', recorder, this.target, session]);
     if (r.code !== 0) throw new Error(r.stderr.trim() || "could not start the recorder");
-    if (this.closing) {
-      if (this.submitting) await exec("touch", [`${session}/submit`]);
-      await this.stop();
-    }
+    if (this.closing) await this.stop();
   }
 
-  // Stop, and have the Recorder press Enter after the last words are typed.
-  async submit() {
-    if (this.closing) return;
-    this.submitting = true;
-    if (this.session) await exec("touch", [`${this.session}/submit`]);
-    this.quit();
+  // The prompt was sent: the agent started a new turn, or started working.
+  promptSent() {
+    const info = targetInfo(this.target);
+    if (!info) return false;
+    if (this.startTurn != null && info.turn > this.startTurn) return true;
+    return this.startStatus !== "working" && info.status === "working";
   }
 
   poll(cx) {
     this.now = Date.now();
-    if (!this.session || this.closing) return cx.notify();
+    if (!this.session || this.closing || this.discard) return cx.notify();
+    if (this.promptSent()) {
+      this.discard = true;
+      cx.spawn(async () => {
+        await exec("touch", [`${this.session}/discard`]);
+        this.quit();
+      });
+      return;
+    }
     cx.spawn(async (cx) => {
       let s;
       try {

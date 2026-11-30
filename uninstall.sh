@@ -3,7 +3,7 @@
 #   - the Whisper model and its folder (~/.local/share/patou, ~1.5 GB)
 #   - session logs (~/.local/state/patou)
 #   - the mod link in Herdr (~/.config/herdr-app/mods/patou)
-#   - the shortcuts in Herdr's keys.json (any key bound to mod.open:patou or patou.submit)
+#   - the Toggle Shortcut in Herdr's keys.json (any key bound to mod.open:patou)
 #   - optional settings (~/.config/patou)
 # whisper.cpp and sox are left installed: other tools may use them.
 #
@@ -36,7 +36,7 @@ if [[ -f "$DUCK_FILE" ]]; then
 fi
 echo "ok"
 
-step "Removing the shortcuts"
+step "Removing the Toggle Shortcut"
 KEYS=$APP_HOME/keys.json
 if [[ -f "$KEYS" ]]; then
   python3 -I - "$KEYS" <<'PY'
@@ -44,7 +44,7 @@ import json, os, shutil, sys, time
 path = sys.argv[1]
 data = json.load(open(path))
 removed = [(sec, key) for sec, keys in data.items() if isinstance(keys, dict)
-           for key, action in list(keys.items()) if action in ("mod.open:patou", "patou.submit")]
+           for key, action in list(keys.items()) if action == "mod.open:patou"]
 if not removed:
     print("no binding found")
     sys.exit(0)

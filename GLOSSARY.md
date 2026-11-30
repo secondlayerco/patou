@@ -17,11 +17,11 @@ A stretch of speech bounded by silence, transcribed and delivered to the Target 
 _Avoid_: chunk, segment, phrase
 
 **Flush**
-On stopping, transcribing and delivering whatever speech has been captured but not yet delivered, before the Recording Session ends.
+On stopping, transcribing and delivering whatever speech has been captured but not yet delivered, before the Recording Session ends. Skipped when the session ends because the user sent their prompt (see Prompt Sent).
 
-**Submit**
-Stopping a Recording Session and, after the Flush, pressing Enter once in the Target Pane. It is the only way Patou ever presses Enter, and does nothing when no Recording Session is active.
-_Avoid_: send, stop and send
+**Prompt Sent**
+The moment the Target Pane's agent receives the user's prompt (they pressed Enter). It ends the Recording Session immediately, without a Flush.
+_Avoid_: submit, enter pressed
 
 **Recording Indicator**
 The small floating window visible during a Recording Session that tells the user recording is ongoing. It is open exactly while the Recording Session lasts: closing it stops the session.

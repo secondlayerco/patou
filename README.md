@@ -3,7 +3,7 @@
 Voice dictation for the [Herdr](https://herdr.dev) desktop app, using a local
 Whisper model. Press a shortcut to start talking, press it again to stop; what
 you say is typed into the terminal that was focused when you started. Patou
-presses Enter only if you stop with the Submit shortcut.
+never presses Enter: press it yourself to send what you dictated.
 
 Everything runs on your machine: no cloud service, and audio is deleted as
 soon as it's transcribed.
@@ -12,15 +12,13 @@ soon as it's transcribed.
 
 ```sh
 brew install whisper.cpp sox
-./install.sh                     # or: PATOU_KEY=cmd-shift-v PATOU_SUBMIT_KEY=cmd-enter ./install.sh
+./install.sh                     # or: PATOU_KEY=cmd-shift-v ./install.sh
 ```
 
 `install.sh` downloads the English medium Whisper model (~1.5 GB) to
 `~/.local/share/patou/models/`, links `mod/` into `~/.config/herdr-app/mods/patou`
-and binds two shortcuts in Herdr's `keys.json`, after backing it up: Toggle
-(default `alt-/`, Option-/) and Submit (default `alt-enter`, Option-Enter).
-Herdr shortcuts apply in every terminal, so programs no longer receive
-Option-Enter (some use it for a new line); pick another with `PATOU_SUBMIT_KEY`. Once you edit `keys.json`, Herdr stops adding new default
+and binds the Toggle Shortcut (default `alt-/`, Option-/) in Herdr's `keys.json`,
+after backing it up. Once you edit `keys.json`, Herdr stops adding new default
 shortcuts to it on upgrade.
 
 The first time you dictate, macOS asks to let **Herdr** use the microphone.
@@ -32,8 +30,8 @@ The first time you dictate, macOS asks to let **Herdr** use the microphone.
 ```
 
 Stops any dictation (restoring the sound volume), then removes the model
-(`~/.local/share/patou`, ~1.5 GB), session logs, settings, the mod link and both
-shortcuts in `keys.json` (backed up first).
+(`~/.local/share/patou`, ~1.5 GB), session logs, settings, the mod link and the
+Toggle Shortcut in `keys.json` (backed up first).
 whisper.cpp and sox stay installed: `brew uninstall whisper.cpp sox`.
 
 ## The model
@@ -68,9 +66,12 @@ whisper.cpp and sox stay installed: `brew uninstall whisper.cpp sox`.
    space. Text keeps going to the same terminal even if you focus another one.
 4. Press Option-/ again (from anywhere) or click ✕. Whatever you were
    still saying is transcribed and typed before the session ends.
-   Or press **Option-Enter** to stop the same way and then press Enter once,
-   after the last words are typed, e.g. to send a prompt. With no dictation
-   running, Option-Enter does nothing.
+
+When the terminal runs an agent (Claude Code, Codex…), pressing Enter to send
+your prompt also stops dictation: Patou sees the agent start a new turn and
+ends the session at once. Speech not typed yet is dropped, since it would
+otherwise land in the agent's next prompt. In a plain shell, Enter doesn't
+stop dictation.
 
 While dictating, the computer's sound (music, videos…) is lowered to 10% of its
 level, and restored once the last words are typed. If you change the volume

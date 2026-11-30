@@ -5,6 +5,8 @@
 #
 # Usage: recorder.sh <target-terminal> <session-dir>
 # Stop:  touch <session-dir>/stop   (remaining speech is flushed first)
+#        touch <session-dir>/discard first to drop untyped speech instead
+#        (the prompt was already sent: late words would land in the next one)
 #
 # Status for the Recording Indicator is written to <session-dir>/status.
 
@@ -144,6 +146,7 @@ process() { # process [all]
     if (($(stat -f %z "$f") > 8044)); then
       status transcribing
       text=$(transcribe "$f" | clean)
+      [[ -f "$SESSION/discard" ]] && return 0
       if [[ -n "$text" ]]; then
         if ! deliver "$text"; then
           rm -f "$f"
@@ -244,10 +247,5 @@ status flushing
 kill -TERM "$REC" 2>/dev/null # sox closes the current file cleanly (background jobs ignore INT)
 wait "$REC" 2>/dev/null
 REC=""
-process all || finish gone
-# Submit: the session was stopped with the submit shortcut, so press Enter
-# once, after everything has been typed. The only place Patou presses Enter.
-if [[ -f "$SESSION/submit" ]]; then
-  send $'\r' || finish gone
-fi
+[[ -f "$SESSION/discard" ]] || process all || finish gone
 finish stopped
