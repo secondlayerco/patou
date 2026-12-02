@@ -35,4 +35,8 @@ Lowering the computer's sound output for the whole Recording Session, so music o
 _Avoid_: muting, pausing
 
 **Model**
-The Whisper speech-recognition weights used for transcription. The default is the English-only medium model.
+The Whisper speech-recognition weights used for transcription, picked from a short list Patou offers. Exactly one is installed at a time; the default is the English-only medium model.
+
+**Setup**
+Getting Patou ready to dictate the first time, from inside Herdr: checking the programs it needs are installed and downloading the Model. Dictation can't start until Setup is complete.
+_Avoid_: install, onboarding

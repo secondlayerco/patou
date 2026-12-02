@@ -1,6 +1,0 @@
-{
-  "place": "none",
-  "title": "Patou",
-  "overlay": { "kind": "window", "key": "patou", "frame": "none" },
-  "palette": [{ "title": "Dictate (start/stop)", "command": "mod.open", "args": { "name": "patou" }, "words": "voice whisper record transcribe" }]
-}

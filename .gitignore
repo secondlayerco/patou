@@ -1,2 +1,2 @@
-mod/jsconfig.json
-mod/*.d.ts
+mods/patou/jsconfig.json
+mods/patou/*.d.ts

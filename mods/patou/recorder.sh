@@ -16,14 +16,12 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"
 TARGET=$1
 SESSION=$2
 
-# Optional user settings (shell syntax), e.g. PATOU_DEVICE="MacBook Pro Microphone"
-[[ -f "$HOME/.config/patou/config" ]] && source "$HOME/.config/patou/config"
+# Settings come from the mod (Patou settings), as environment variables.
 MODEL=${PATOU_MODEL:-$HOME/.local/share/patou/models/ggml-medium.en.bin}
-LANGUAGE=${PATOU_LANGUAGE:-en}
+LANGUAGE=${PATOU_LANGUAGE:-en}            # or "auto" with a multilingual Model
 SILENCE_LEVEL=${PATOU_SILENCE_LEVEL:-1%}  # below this counts as silence
 PAUSE=${PATOU_PAUSE_SECONDS:-0.8}         # this much silence ends an Utterance
 DUCK=${PATOU_DUCK:-10}                    # sound output during dictation, % of current (100: off)
-[[ -n "${PATOU_DEVICE:-}" ]] && export AUDIODEV="$PATOU_DEVICE"
 
 HC=$(command -v hc || echo "$HOME/.local/bin/hc")
 AUDIO="$SESSION/audio"
@@ -35,7 +33,7 @@ REC=""
 # --- Ducking ----------------------------------------------------------------
 # The original volume is saved in DUCK_FILE ("<original> <ducked> <pid>") before
 # lowering it, so a session that dies without restoring is repaired by the next
-# one (or by uninstall.sh). Only the session that ducked restores.
+# one (or by Remove Patou). Only the session that ducked restores.
 DUCK_FILE=$(dirname "$SESSION")/duck
 volume() { osascript -e 'output volume of (get volume settings)' 2>/dev/null; }
 set_volume() { osascript -e "set volume output volume $1" >/dev/null 2>&1; }

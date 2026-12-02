@@ -44,13 +44,13 @@ else
 fi
 
 step "Linking the mod"
-chmod +x "$REPO/mod/recorder.sh"
+chmod +x "$REPO/mods/patou/recorder.sh"
 LINK=$APP_HOME/mods/patou
 if [[ -e "$LINK" && ! -L "$LINK" ]]; then
   die "$LINK exists and is not a link; move it away first"
 fi
-ln -sfn "$REPO/mod" "$LINK"
-echo "$LINK -> $REPO/mod"
+ln -sfn "$REPO/mods/patou" "$LINK"
+echo "$LINK -> $REPO/mods/patou"
 
 step "Binding $KEY"
 KEYS=$APP_HOME/keys.json

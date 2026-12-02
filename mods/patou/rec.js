@@ -1,6 +1,5 @@
-// Patou: voice dictation into the focused terminal.
-//
-// This window is the Recording Indicator. Opening it starts a Recording
+// The Recording Indicator: Patou's REC window.
+// Opening it starts a Recording
 // Session for the terminal focused at that moment (the Target Pane);
 // closing it, by the Toggle Shortcut ("mod.open:patou") or its ✕, stops it.
 // When the Target Pane is an agent and the user sends their prompt (its turn
@@ -9,9 +8,10 @@
 // The Recorder (recorder.sh) runs as a background process of the app and
 // reports through a status file in its session folder.
 
-import { View, div } from "gpui-kit";
+import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, checking, closeOverlay, exec, focused, home, notify, props, readTextFile, setWindowTitle, terminals, theme } from "herdr";
+import { appHome, closeOverlay, exec, focused, notify, props, readTextFile, setWindowTitle, terminals, theme } from "herdr";
+import { installedModel, openSettings, parseLines, recorderEnv, stateDir } from "./settings.js";
 
 const targetInfo = (address) => terminals().find((t) => t.address === address) ?? null;
 
@@ -23,17 +23,8 @@ const LABELS = {
   flushing: "Finishing…",
 };
 
-function parseStatus(text) {
-  const out = {};
-  for (const line of text.split("\n")) {
-    const i = line.indexOf("=");
-    if (i > 0) out[line.slice(0, i)] = line.slice(i + 1);
-  }
-  return out;
-}
-
-export default class Patou extends View {
-  init(_props, cx) {
+export class RecordingIndicator {
+  constructor(cx) {
     this.started = Date.now();
     this.now = this.started;
     this.state = "starting";
@@ -41,7 +32,6 @@ export default class Patou extends View {
     this.draft = "";
     this.closing = false;
     this.session = null;
-    if (checking()) return;
 
     this.target = focused()?.terminal ?? null;
     if (!this.target) {
@@ -65,7 +55,15 @@ export default class Patou extends View {
   }
 
   async start() {
-    const session = `${home()}/.local/state/patou/${this.started}`;
+    const model = await installedModel();
+    if (!model) {
+      // Setup isn't complete: show it instead.
+      openSettings();
+      notify({ title: "Patou", body: "Download a speech model to start dictating.", level: "info" });
+      this.quit();
+      return;
+    }
+    const session = `${stateDir()}/${this.started}`;
     await exec("mkdir", ["-p", session]);
     if (this.closing) return;
     this.session = session;
@@ -73,7 +71,18 @@ export default class Patou extends View {
     // Started from the app (not a herdr-core terminal) so macOS attributes the
     // microphone to Herdr.app: herdr-core runs as a background service and gets
     // silence without a permission prompt. Detached, so exec returns at once.
-    const r = await exec("/bin/sh", ["-c", 'nohup "$0" "$1" "$2" </dev/null >"$2/recorder.log" 2>&1 &', recorder, this.target, session]);
+    // Settings go in as environment variables.
+    const env = Object.entries(recorderEnv(model)).map(([k, v]) => `${k}=${v}`);
+    const r = await exec("/bin/sh", [
+      "-c",
+      'log=$1; shift; nohup /usr/bin/env "$@" </dev/null >"$log" 2>&1 &',
+      "sh",
+      `${session}/recorder.log`,
+      ...env,
+      recorder,
+      this.target,
+      session,
+    ]);
     if (r.code !== 0) throw new Error(r.stderr.trim() || "could not start the recorder");
     if (this.closing) await this.stop();
   }
@@ -100,7 +109,7 @@ export default class Patou extends View {
     cx.spawn(async (cx) => {
       let s;
       try {
-        s = parseStatus(await readTextFile(`${this.session}/status`));
+        s = parseLines(await readTextFile(`${this.session}/status`));
       } catch {
         return cx.notify(); // not written yet
       }
