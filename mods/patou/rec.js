@@ -11,7 +11,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { appHome, closeOverlay, exec, focused, notify, props, readTextFile, setWindowTitle, terminals, theme } from "herdr";
-import { installedModel, openSettings, parseLines, recorderEnv, stateDir } from "./settings.js";
+import { formatKey, installedModel, openSettings, parseLines, programs, recorderEnv, shortcut, stateDir } from "./settings.js";
 
 const targetInfo = (address) => terminals().find((t) => t.address === address) ?? null;
 
@@ -33,7 +33,10 @@ export class RecordingIndicator {
     this.closing = false;
     this.session = null;
 
-    this.target = focused()?.terminal ?? null;
+    const f = focused();
+    this.target = f?.terminal ?? null;
+    this.isAgent = !!f?.agent; // Enter sends the prompt, which ends the session
+    this.key = null;
     if (!this.target) {
       notify({ title: "Patou", body: "Focus a terminal, then start dictating.", level: "warning" });
       this.quit();
@@ -43,6 +46,10 @@ export class RecordingIndicator {
     this.startTurn = info?.turn ?? null;
     this.startStatus = info?.status ?? null;
     setWindowTitle("● REC · Herdr");
+    cx.spawn(async (cx) => {
+      this.key = await shortcut();
+      cx.notify();
+    });
     cx.spawn(async (cx) => {
       try {
         await this.start();
@@ -55,11 +62,11 @@ export class RecordingIndicator {
   }
 
   async start() {
-    const model = await installedModel();
-    if (!model) {
+    const [model, progs] = await Promise.all([installedModel(), programs()]);
+    if (!model || progs.packages.length || !progs.hc) {
       // Setup isn't complete: show it instead.
       openSettings();
-      notify({ title: "Patou", body: "Download a speech model to start dictating.", level: "info" });
+      notify({ title: "Patou", body: "Finish setting up Patou to start dictating.", level: "info" });
       this.quit();
       return;
     }
@@ -176,7 +183,14 @@ export class RecordingIndicator {
               .child(div().text_color(t.dim).child(LABELS[this.state] ?? this.state)),
           )
           .when(!!this.last || !draft, (el) => el.child(div().truncate().text_color(t.dim).child(this.last ? `✓ ${this.last}` : hint)))
-          .when(!!draft, (el) => el.child(div().max_h(54).overflow_hidden().text_color(t.foreground).child(draft))),
+          .when(!!draft, (el) => el.child(div().max_h(54).overflow_hidden().text_color(t.foreground).child(draft)))
+          .child(
+            div()
+              .pt(2)
+              .text_size(11)
+              .text_color(t.dim)
+              .child([this.key ? `${formatKey(this.key)} stops` : "✕ stops", this.isAgent ? "⏎ sends and stops" : null].filter(Boolean).join("  ·  ")),
+          ),
       )
       .child(
         div()

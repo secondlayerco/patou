@@ -8,7 +8,7 @@
 // (~/.local/share/patou/models/current), because download.sh switches it
 // even when no Settings tab is open.
 
-import { exec, home, panes, readTextFile, run, setShared, shared } from "herdr";
+import { appHome, exec, home, panes, readTextFile, run, setShared, shared, writeTextFile } from "herdr";
 
 const KEY = "patou.settings";
 
@@ -72,6 +72,34 @@ export function settings() {
 
 export function saveSettings(patch) {
   setShared(KEY, { ...settings(), ...patch });
+}
+
+// Where Homebrew and Herdr put programs: apps started from Finder don't have them on PATH.
+export const SHELL_PATH = 'export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH"; ';
+
+// What Setup needs: {packages: Homebrew formulas missing, hc, brew}.
+export async function programs() {
+  const r = await exec("/bin/sh", ["-c", SHELL_PATH + 'for p in whisper-server rec hc brew; do command -v "$p" >/dev/null && echo "$p"; done']);
+  const found = new Set(r.stdout.split("\n"));
+  return {
+    packages: [!found.has("whisper-server") && "whisper.cpp", !found.has("rec") && "sox"].filter(Boolean),
+    hc: found.has("hc"),
+    brew: found.has("brew"),
+  };
+}
+
+// A Homebrew install started from Setup: {running, exit, log} or null.
+export async function brewStatus() {
+  const r = await exec("/bin/sh", [
+    "-c",
+    'cd "$1" 2>/dev/null || exit 0; [ -f brew.pid ] && kill -0 "$(cat brew.pid)" 2>/dev/null && echo running; [ -f brew.exit ] && echo "exit=$(cat brew.exit)"; [ -f brew.log ] && { echo ---; tail -n 4 brew.log; }',
+    "sh",
+    dataDir(),
+  ]);
+  if (!r.stdout.trim()) return null;
+  const [head, log = ""] = r.stdout.split("---\n");
+  const exit = head.match(/exit=(\d+)/);
+  return { running: head.includes("running"), exit: exit ? Number(exit[1]) : null, log: log.trim() };
 }
 
 export const dataDir = () => `${home()}/.local/share/patou`;
@@ -145,4 +173,117 @@ export function openSettings() {
   const open = panes().find((p) => p.mod === "patou");
   if (open) run("tab.select", { id: open.tab });
   else run("tab.new", { name: "Patou", mod: "patou", props: { view: "settings" } });
+}
+
+// --- The Toggle Shortcut (Herdr's keys.json) --------------------------------
+
+const ACTION = "mod.open:patou";
+const keysPath = () => `${appHome()}/keys.json`;
+const isPatou = (action) =>
+  action === ACTION || (action && typeof action === "object" && action.command === "mod.open" && action.args?.name === "patou");
+
+async function readKeys() {
+  const text = await readTextFile(keysPath()).catch(() => null);
+  let data = {};
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error("Herdr's keys.json isn't valid JSON; fix it first.");
+    }
+  }
+  return { text, data };
+}
+
+// The key bound to Patou, preferring the global section, or null.
+export async function shortcut() {
+  const { data } = await readKeys().catch(() => ({ data: {} }));
+  let found = null;
+  for (const [section, keys] of Object.entries(data)) {
+    if (!keys || typeof keys !== "object") continue;
+    for (const [key, action] of Object.entries(keys)) {
+      if (isPatou(action) && (!found || section === "global")) found = key;
+    }
+  }
+  return found;
+}
+
+const SYMBOLS = { cmd: "⌘", ctrl: "⌃", alt: "⌥", shift: "⇧", enter: "⏎", escape: "Esc", space: "Space", backspace: "⌫", tab: "⇥", up: "↑", down: "↓", left: "←", right: "→" };
+const MODIFIERS = ["cmd", "ctrl", "alt", "shift", "fn", "function", "platform", "super", "win"];
+
+// "alt-/" → "⌥/", "cmd-shift-d" → "⇧⌘D" (macOS order: ⌃⌥⇧⌘).
+export function formatKey(key) {
+  if (!key) return "";
+  const parts = key.split("-");
+  // A trailing "-" means the key itself is "-" ("alt--").
+  const last = key.endsWith("--") ? "-" : parts[parts.length - 1];
+  const mods = new Set(key.endsWith("--") ? parts.slice(0, -2) : parts.slice(0, -1));
+  const order = ["ctrl", "alt", "shift", "cmd"].filter((m) => mods.has(m)).map((m) => SYMBOLS[m]);
+  return order.join("") + (SYMBOLS[last] ?? (last.length === 1 ? last.toUpperCase() : last[0].toUpperCase() + last.slice(1)));
+}
+
+// Why a key can't be the Toggle Shortcut, or null if it can.
+export function rejectKey(key) {
+  const parts = key.split("-");
+  const last = key.endsWith("--") ? "-" : parts[parts.length - 1];
+  const mods = new Set(key.endsWith("--") ? parts.slice(0, -2) : parts.slice(0, -1));
+  if (!last || MODIFIERS.includes(last)) return "incomplete";
+  if (!mods.has("cmd") && !mods.has("ctrl") && !mods.has("alt")) return "Use ⌘, ⌃ or ⌥ with it, so it doesn't type a character.";
+  const only = (m) => mods.size === 1 && mods.has(m);
+  if (only("ctrl") && /^[a-z[]$/.test(last)) return "Terminal programs need ⌃ + letters (⌃C, ⌃R…). Add ⌘ or ⌥.";
+  if (only("alt") && /^[a-z0-9]$/.test(last)) return "⌥ + letters and digits type characters on many keyboards. Add ⌘ or ⌃, or pick a symbol.";
+  return null;
+}
+
+// What else uses `key`, as [section, action] pairs (Patou's own excluded).
+export async function keyUsers(key) {
+  const { data } = await readKeys();
+  const users = [];
+  for (const [section, keys] of Object.entries(data)) {
+    if (keys && typeof keys === "object" && key in keys && !isPatou(keys[key])) {
+      const a = keys[key];
+      users.push([section, typeof a === "string" ? a : a?.command ?? JSON.stringify(a)]);
+    }
+  }
+  return users;
+}
+
+// Removes every binding to Patou from keys.json (backed up first).
+export async function removeShortcut() {
+  const { text, data } = await readKeys();
+  let changed = false;
+  for (const keys of Object.values(data)) {
+    if (!keys || typeof keys !== "object") continue;
+    for (const [k, action] of Object.entries(keys)) if (isPatou(action)) (delete keys[k], (changed = true));
+  }
+  if (!changed) return;
+  await writeTextFile(`${keysPath()}.before-patou-${Date.now()}`, text, null);
+  await writeTextFile(keysPath(), JSON.stringify(data, null, 2) + "\n", text);
+}
+
+// Removes Patou: the shortcut and settings here, then remove.sh stops
+// everything and deletes the Models, logs and finally the mod folder.
+export async function removePatou() {
+  await removeShortcut();
+  setShared(KEY, null);
+  const mod = `${appHome()}/mods/patou`;
+  // Detached and a moment later: deleting the folder unloads this mod.
+  const r = await exec("/bin/sh", ["-c", '(sleep 1; "$0/remove.sh" "$0") </dev/null >/dev/null 2>&1 &', mod]);
+  if (r.code !== 0) throw new Error(r.stderr.trim() || "Could not remove Patou.");
+}
+
+// Binds `key` to Patou in the global section, removing Patou's other
+// bindings and, when replacing, the key's other uses. Backs keys.json up first.
+export async function setShortcut(key) {
+  const { text, data } = await readKeys();
+  for (const keys of Object.values(data)) {
+    if (!keys || typeof keys !== "object") continue;
+    for (const [k, action] of Object.entries(keys)) if (isPatou(action) || k === key) delete keys[k];
+  }
+  (data.global ??= {})[key] = ACTION;
+  if (text != null) await writeTextFile(`${keysPath()}.before-patou-${Date.now()}`, text, null);
+  await writeTextFile(keysPath(), JSON.stringify(data, null, 2) + "\n", text);
+  await exec("sleep", ["0.8"]); // Herdr reloads keys.json and reports problems in keys.error
+  const error = await readTextFile(`${appHome()}/keys.error`).catch(() => null);
+  if (error) throw new Error(`Herdr rejected keys.json: ${error.trim()}`);
 }
