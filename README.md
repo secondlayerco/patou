@@ -1,122 +1,145 @@
 # Patou
 
-Voice dictation for the [Herdr](https://herdr.dev) desktop app, using a local
-Whisper model. Press a shortcut to start talking, press it again to stop; what
-you say is typed into the terminal that was focused when you started. Patou
-never presses Enter: press it yourself to send what you dictated.
+Voice dictation for the [Herdr](https://herdr.dev) desktop app, with a Whisper
+model that runs on your Mac. Press ⌥/ (Option-/) and talk: what you say is
+typed into the terminal that was focused, a sentence at a time, while a small
+window shows ● REC and a live draft. Press ⌥/ again to stop. Patou never
+presses Enter. In an agent (Claude Code, Codex…), pressing Enter to send your
+prompt also stops dictation.
 
-Everything runs on your machine: no cloud service, and audio is deleted as
+![Patou](preview.png)
+
+**macOS only.** No cloud service: audio stays on your Mac and is deleted as
 soon as it's transcribed.
+
+## What Patou does on your Mac
+
+Before you add it, so you know:
+
+- **Runs programs:** `whisper-server` (whisper.cpp) to transcribe, `rec` and
+  `sox` to record, `hc` (Herdr's own) to type into the terminal, `osascript`
+  to lower and restore the sound volume, `brew` if you ask Setup to install
+  the programs, `curl` to download the model, and `open` when you click
+  "Open Microphone settings" or "Open brew.sh".
+- **Uses the network** only to download the speech model you pick, from
+  whisper.cpp's official Hugging Face repo
+  (`huggingface.co/ggerganov/whisper.cpp`), checked against a SHA-256 written
+  in Patou. Nothing else is sent anywhere.
+- **Uses the microphone**, only while the REC window is open. macOS asks to
+  let Herdr use it the first time.
+- **Writes outside its folder:** the model in `~/.local/share/patou`
+  (0.5–1.5 GB), session logs in `~/.local/state/patou` (kept a day), and its
+  shortcut in Herdr's `keys.json` (backed up first).
 
 ## Install
 
-```sh
-brew install whisper.cpp sox
-./install.sh                     # or: PATOU_KEY=cmd-shift-v ./install.sh
-```
+Ask your agent in Herdr to add Patou from herdr.dev/mods, or copy
+`mods/patou` into `~/.config/herdr-app/mods/` and add `keys.json`'s binding
+(`"alt-/": "mod.open:patou"` in the `global` section) to your own
+`~/.config/herdr-app/keys.json`.
 
-`install.sh` downloads the English medium Whisper model (~1.5 GB) to
-`~/.local/share/patou/models/`, links `mod/` into `~/.config/herdr-app/mods/patou`
-and binds the Toggle Shortcut (default `alt-/`, Option-/) in Herdr's `keys.json`,
-after backing it up. Once you edit `keys.json`, Herdr stops adding new default
-shortcuts to it on upgrade.
+Then press ⌥/ (or run "Patou settings" from the command palette). Patou opens
+its **Setup**:
 
-The first time you dictate, macOS asks to let **Herdr** use the microphone.
-
-## Uninstall
-
-```sh
-./uninstall.sh
-```
-
-Stops any dictation (restoring the sound volume), then removes the model
-(`~/.local/share/patou`, ~1.5 GB), session logs, settings, the mod link and the
-Toggle Shortcut in `keys.json` (backed up first).
-whisper.cpp and sox stay installed: `brew uninstall whisper.cpp sox`.
-
-## The model
-
-- **What:** Whisper medium, English only (`ggml-medium.en.bin`, 1.53 GB),
-  from whisper.cpp's official Hugging Face repo.
-- **Where:** `~/.local/share/patou/models/`, outside the repo, so it is never
-  committed and survives moving or deleting the checkout.
-- **Download:** by `install.sh`, verified against a pinned SHA-256; a bad
-  download is deleted, an interrupted one resumes on the next run, and a valid
-  model already in place is not downloaded again.
-- **Memory:** loaded only while you dictate. Each Recording Session starts a
-  local `whisper-server` (127.0.0.1, first free port from 8178), which keeps the
-  model in memory (~1.5–2 GB) for every Utterance and live draft, and is shut
-  down when the session ends, also on errors or when the target terminal
-  closes. Between sessions nothing of Patou runs.
-- **Cost:** loading takes ~1 s at the start of each session ("Loading
-  model…"). Recording starts immediately, so nothing said meanwhile is lost.
-  Transcribing an Utterance takes ~0.7 s on Apple Silicon.
-- **Another model:** set `PATOU_MODEL` (and `PATOU_LANGUAGE` for non-English
-  models) in the settings below; download the file yourself.
-- **Removal:** `./uninstall.sh`, or `rm -rf ~/.local/share/patou`.
+1. **Programs:** installs whisper.cpp and sox with Homebrew in one click (or
+   run `brew install whisper.cpp sox` yourself).
+2. **Speech model:** download one (see below). Medium is the default.
+3. **Microphone:** a 3-second test. If only silence comes through, turn on
+   Herdr in System Settings → Privacy & Security → Microphone, then quit and
+   reopen Herdr.
 
 ## Use
 
-1. Focus a terminal (a shell, Claude Code, …).
-2. Press Option-/ (`alt-/`). A small window shows ● REC, the elapsed time and the
-   last thing typed. Drag it anywhere; it reopens there.
-3. Talk. The window shows a live draft of what you're saying (updated about
-   every half-second; the last words may still change). Each time you pause
-   (~0.8 s), that stretch of speech is transcribed and typed, followed by a
-   space. Text keeps going to the same terminal even if you focus another one.
-4. Press Option-/ again (from anywhere) or click ✕. Whatever you were
-   still saying is transcribed and typed before the session ends.
+1. Focus a terminal (a shell, Claude Code…).
+2. Press ⌥/. A small window shows ● REC, the time, a live draft of what you're
+   saying and the last thing typed. Drag it anywhere; it reopens there.
+3. Talk. Each time you pause (0.8 s by default), that stretch of speech is
+   typed, followed by a space. Text keeps going to the same terminal even if
+   you focus another one.
+4. Press ⌥/ again (from anywhere) or click ✕. What you were still saying is
+   typed before it stops.
 
-When the terminal runs an agent (Claude Code, Codex…), pressing Enter to send
-your prompt also stops dictation: Patou sees the agent start a new turn and
-ends the session at once. Speech not typed yet is dropped, since it would
-otherwise land in the agent's next prompt. In a plain shell, Enter doesn't
-stop dictation.
+In an agent, pressing Enter to send your prompt ends dictation at once: speech
+not typed yet is dropped, since it would land in the agent's next prompt. In a
+plain shell, Enter doesn't stop dictation.
 
-While dictating, the computer's sound (music, videos…) is lowered to 10% of its
-level, and restored once the last words are typed. If you change the volume
-during dictation, Patou leaves your new level alone. Nothing happens if the
-sound is muted or at 0. If a session dies before restoring, the next session
-(or `uninstall.sh`) restores it.
-
-Also in the command palette: "Dictate (start/stop)".
+While you dictate, music and videos are lowered to 10% of their volume, and
+restored once the last words are typed (unless you changed the volume in the
+meantime).
 
 ## Settings
 
-Optional, in `~/.config/patou/config` (shell syntax):
+"Patou settings" in the command palette opens a tab with:
 
-```sh
-PATOU_DEVICE="MacBook Pro Microphone"  # input device name; default: system input
-PATOU_PAUSE_SECONDS=0.8                # silence that ends an utterance
-PATOU_SILENCE_LEVEL=1%                 # raise (2%, 3%) in a noisy room
-PATOU_MODEL=~/.local/share/patou/models/ggml-medium.en.bin
-PATOU_LANGUAGE=en
-PATOU_DUCK=10                          # sound during dictation, % of its level (0: mute, 100: off)
-```
+- **Speech model:** one is kept on disk at a time.
+
+  | Model | Size | Languages | Notes |
+  |---|---|---|---|
+  | Small | 488 MB | English | Fastest, decent accuracy |
+  | Medium | 1.5 GB | English | Most accurate, the default |
+  | Large Turbo | 574 MB | 99 languages | Fast and accurate (quantized large-v3-turbo) |
+
+  Switching downloads the new one in the background (resumable), checks it,
+  then deletes the old one once no dictation uses it.
+- **Shortcut:** click Change and press the new keys.
+- **Language** (Large Turbo only): auto-detect, or a fixed language, which is
+  more accurate.
+- **Sound while dictating:** unchanged, 50%, 25% or 10%.
+- **Pause before typing:** 0.6, 0.8 or 1.2 s.
+- **Room:** Noisy if background sound gets typed or dictation never pauses.
+- **Microphone:** test again.
+
+Changes apply from the next time you start dictating.
+
+## Memory and speed
+
+The model is loaded only while you dictate: each session starts a local
+`whisper-server` (127.0.0.1) that holds it in memory (about 1.5–2 GB for
+Medium) and is shut down when the session ends. Loading takes about a second;
+recording starts right away, so nothing is lost meanwhile. On Apple Silicon,
+text appears about 2 s after you stop talking with Medium; Small and Large
+Turbo are faster.
+
+## Remove
+
+Patou settings → **Remove Patou**: stops dictation, deletes the model, logs,
+settings and the shortcut, then the mod itself. whisper.cpp and sox stay
+installed (`brew uninstall whisper.cpp sox`).
+
+By hand: delete `~/.config/herdr-app/mods/patou`, `~/.local/share/patou` and
+`~/.local/state/patou`, and the `mod.open:patou` line in
+`~/.config/herdr-app/keys.json`.
 
 ## How it works
 
-- `mod/main.js`: the Recording Indicator, a Herdr mod opened as a floating
-  window. `mod.open:patou` toggles it; opening starts a session, closing stops it.
-- `mod/recorder.sh`: the Recorder, a background process started by the app.
-  `rec` (sox) writes one WAV per utterance, splitting at pauses; a local
-  `whisper-server` transcribes each finished file once (the text is typed) and
-  re-transcribes the one still being recorded for the live draft (shown only).
-  Audio files are deleted as soon as they're transcribed.
-- Typing: by attaching to the target terminal (`hc attach`, through a
-  pseudo-terminal sized like it, so the pane isn't resized). `hc send` isn't
-  used because it presses Enter; `hc keys` can't type `! ? : " ( )`.
-- Microphone: the Recorder must be started by the app, so macOS attributes the
-  microphone to Herdr.app. Started from a herdr-core terminal (a background
-  service) it gets silence, with no permission prompt.
-- Session logs: `~/.local/state/patou/<session>/` (`server.log`, `rec.log`),
-  kept for a day.
+- `mods/patou/main.js`: the mod. Opened as its overlay (`mod.open:patou`, the
+  shortcut) it is the REC window (`rec.js`); opened as a tab with
+  `{view: "settings"}` it is Settings and Setup (`settings-view.js`).
+  `settings.js` holds the settings (Herdr's shared mod state), the model list
+  and the shortcut handling.
+- `mods/patou/recorder.sh`: the Recorder, a background process started by the
+  app (so macOS attributes the microphone to Herdr). `rec` writes one WAV per
+  utterance, split at pauses; the local `whisper-server` transcribes each
+  finished file once (typed) and the one still being recorded every half
+  second (the draft). It types by attaching to the terminal (`hc attach`
+  through a pseudo-terminal sized like it): `hc send` would press Enter.
+- `download.sh`, `install-programs.sh`, `remove.sh`: the background jobs behind
+  Settings.
 
-## Ideas to test
+## Developing
 
-- **Keep the model warm:** keep `whisper-server` running for a few minutes
-  after a session, so the next one starts instantly instead of after ~1 s, at
-  the cost of ~1.5–2 GB of memory during that time. Measure the real start-up
-  delay and memory use before deciding.
+Link the repo's mod into Herdr instead of copying it; Herdr reloads it on
+every save. Don't save while dictating: the reload disrupts a running
+session.
 
-Vocabulary: see [GLOSSARY.md](GLOSSARY.md).
+```sh
+ln -sfn "$PWD/mods/patou" ~/.config/herdr-app/mods/patou
+herdr-app check ~/.config/herdr-app/mods/patou
+```
+
+Vocabulary: [GLOSSARY.md](GLOSSARY.md). Rebuild from scratch:
+[RECIPE.md](RECIPE.md).
+
+## License
+
+MIT

@@ -1,9 +1,32 @@
 {
+  "version": "1.0.0",
   "place": "none",
   "title": "Patou",
-  "overlay": { "kind": "window", "key": "patou", "frame": "none" },
+  "overlay": {
+    "kind": "window",
+    "key": "patou",
+    "frame": "none"
+  },
   "palette": [
-    { "title": "Dictate (start/stop)", "command": "mod.open", "args": { "name": "patou" }, "words": "voice whisper record transcribe patou" },
-    { "title": "Patou settings", "command": "tab.new", "args": { "name": "Patou", "mod": "patou", "props": { "view": "settings" } }, "words": "voice whisper dictation model language" }
+    {
+      "title": "Dictate (start/stop)",
+      "command": "mod.open",
+      "args": {
+        "name": "patou"
+      },
+      "words": "voice whisper record transcribe patou"
+    },
+    {
+      "title": "Patou settings",
+      "command": "tab.new",
+      "args": {
+        "name": "Patou",
+        "mod": "patou",
+        "props": {
+          "view": "settings"
+        }
+      },
+      "words": "voice whisper dictation model language"
+    }
   ]
 }

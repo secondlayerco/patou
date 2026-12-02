@@ -5,7 +5,7 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { appHome, exec, notify, theme } from "herdr";
+import { appHome, exec, notify, readTextFile, theme } from "herdr";
 import {
   LANGUAGES,
   MODEL_BASE_URL,
@@ -68,6 +68,13 @@ export class SettingsPanel {
     this.keyNote = null; // {error | ok: text}
     this.focus = cx.focus_handle();
     this.confirmUninstall = false;
+    this.version = null;
+    cx.spawn(async (cx) => {
+      try {
+        this.version = JSON.parse(await readTextFile(`${appHome()}/mods/patou/mod.json`)).version ?? null;
+        cx.notify();
+      } catch {}
+    });
     this.uninstalling = false;
 
     const lang = settings().language;
@@ -662,7 +669,8 @@ export class SettingsPanel {
           )
           .when(!!settings().micOk, (el) => el.child(this.section("Microphone", "Patou uses the input device chosen in System Settings → Sound.", this.micBody())))
           .child(div().text_size(12).text_color(t.dim).child(this.running ? "Dictation is on: changes apply from the next time you start it." : "Changes apply from the next time you start dictating."))
-          .child(this.section("Remove", null, this.removeBody())),
+          .child(this.section("Remove", null, this.removeBody()))
+          .when(!!this.version, (el) => el.child(div().text_size(11).text_color(t.dim).child(`Patou ${this.version}`))),
       );
   }
 }
