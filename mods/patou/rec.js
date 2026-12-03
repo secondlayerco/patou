@@ -153,7 +153,6 @@ export class RecordingIndicator {
     }
     // Never send a prompt whose last words are still missing.
     if (s.state !== "stopped") return this.fail("Transcribing took too long; press Enter in the terminal to send.");
-    await exec("sleep", ["0.5"]); // let the agent take the typed text before Enter
     if (this.closing) return;
     const r = await exec("/bin/sh", ["-c", SHELL_PATH + 'hc keys "$1" enter', "sh", this.target]);
     if (r.code !== 0) return this.fail("Could not press Enter in the terminal.");

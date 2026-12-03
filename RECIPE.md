@@ -85,7 +85,7 @@ between sections, `background` color.
   ✕) stops it: speech not typed yet is transcribed and typed first.
 - **Send:** Enter in the REC window shows the spinner and "Sending…" at
   once, stops listening, waits (up to 30 s) for the remaining speech to be
-  typed, waits 0.5 s more, then presses Enter in the Target Pane and closes.
+  typed, then presses Enter in the Target Pane and closes.
   If typing takes longer, an error toast says so and Enter is not pressed.
   Esc closes the window like the shortcut, also while finishing: Enter is then
   not pressed. Enter or Esc while the model loads still types what was said.
