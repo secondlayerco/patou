@@ -2,16 +2,17 @@
 // Opening it starts a Recording
 // Session for the terminal focused at that moment (the Target Pane);
 // closing it, by the Toggle Shortcut ("mod.open:patou") or its ✕, stops it.
-// When the Target Pane is an agent and the user sends their prompt (its turn
-// count goes up, or it starts working), the session ends at once, dropping
-// speech not typed yet: it would land in the agent's next prompt.
+// Enter in the REC window stops listening, types the remaining speech, then
+// presses Enter in the Target Pane; Esc stops. When the prompt is sent from the
+// terminal instead (its turn count goes up, or it starts working), the session
+// ends at once, dropping speech not typed yet: it would land in the next prompt.
 // The Recorder (recorder.sh) runs as a background process of the app and
 // reports through a status file in its session folder.
 
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { appHome, closeOverlay, exec, focused, notify, props, readTextFile, setWindowTitle, terminals, theme } from "herdr";
-import { formatKey, installedModel, openSettings, parseLines, programs, recorderEnv, shortcut, stateDir } from "./settings.js";
+import { appHome, closeOverlay, exec, focused, notify, props, readTextFile, run, setWindowTitle, terminals, theme } from "herdr";
+import { formatKey, installedModel, openSettings, parseLines, programs, recorderEnv, shortcut, SHELL_PATH, stateDir } from "./settings.js";
 
 const targetInfo = (address) => terminals().find((t) => t.address === address) ?? null;
 
@@ -35,8 +36,10 @@ export class RecordingIndicator {
 
     const f = focused();
     this.target = f?.terminal ?? null;
-    this.isAgent = !!f?.agent; // Enter sends the prompt, which ends the session
     this.key = null;
+    // The REC window holds the keyboard so Enter and Esc reach Patou, not the terminal.
+    this.handle = cx.focus_handle();
+    this.handle.focus();
     if (!this.target) {
       notify({ title: "Patou", body: "Focus a terminal, then start dictating.", level: "warning" });
       this.quit();
@@ -104,7 +107,7 @@ export class RecordingIndicator {
 
   poll(cx) {
     this.now = Date.now();
-    if (!this.session || this.closing || this.discard) return cx.notify();
+    if (!this.session || this.closing || this.discard || this.sending) return cx.notify();
     if (this.promptSent()) {
       this.discard = true;
       cx.spawn(async () => {
@@ -135,6 +138,27 @@ export class RecordingIndicator {
     this.quit();
   }
 
+  // Enter: stop listening, type the remaining speech, then press Enter in the target.
+  async send() {
+    if (!this.session || this.sending || this.closing) return;
+    this.sending = true;
+    this.state = "flushing";
+    await this.stop();
+    let s = {};
+    for (let i = 0; i < 300 && s.state !== "stopped"; i++) {
+      await exec("sleep", ["0.1"]);
+      if (this.closing) return; // Esc while finishing: don't send
+      try { s = parseLines(await readTextFile(`${this.session}/status`)); } catch {}
+      if (s.state === "error" || s.state === "gone") return this.fail(s.error || "the recorder stopped");
+    }
+    // Never send a prompt whose last words are still missing.
+    if (s.state !== "stopped") return this.fail("Transcribing took too long; press Enter in the terminal to send.");
+    if (this.closing) return;
+    const r = await exec("/bin/sh", ["-c", SHELL_PATH + 'hc keys "$1" enter', "sh", this.target]);
+    if (r.code !== 0) return this.fail("Could not press Enter in the terminal.");
+    this.quit();
+  }
+
   quit() {
     const id = props()?.overlay;
     if (id) closeOverlay(id);
@@ -147,6 +171,7 @@ export class RecordingIndicator {
   async close(_cx) {
     this.closing = true;
     setWindowTitle(null);
+    if (this.session && this.target) run("pane.focus", { terminal: this.target }); // not when setup opened instead
     await this.stop();
   }
 
@@ -159,6 +184,19 @@ export class RecordingIndicator {
     const draft = this.draft.length > 160 ? `…${this.draft.slice(-160)}` : this.draft;
     return h_flex()
       .id("root")
+      .track_focus(this.handle)
+      .on_key_down((e, cx) => {
+        if (e.keystroke === "enter") {
+          cx.spawn(async (cx) => {
+            const sent = this.send();
+            cx.notify(); // show the spinner at once, not at the next poll
+            await sent;
+          });
+        }
+        else if (e.keystroke === "escape") this.quit();
+        else return;
+        cx.stop_propagation();
+      })
       .w(420)
       .gap(10)
       .px(12)
@@ -169,18 +207,24 @@ export class RecordingIndicator {
       .border_color(t.border)
       .bg(t.popover)
       .text_size(12)
-      .child(div().mt(4).w(10).h(10).flex_none().rounded(5).bg(t.ansi1).loop("opacity", { from: 0.35, to: 1, period: 1200 }))
+      .child(
+        this.sending
+          ? svg("mods/workspace-chrome/spinner.svg").mt(3).size(12).flex_none().text_color(t.working).spin(900)
+          : div().mt(4).w(10).h(10).flex_none().rounded(5).bg(t.ansi1).loop("opacity", { from: 0.35, to: 1, period: 1200 }),
+      )
       .child(
         v_flex()
           .flex_1()
           .min_w(0)
           .gap(2)
           .child(
-            h_flex()
-              .gap(8)
-              .child(div().font_semibold().text_color(t.foreground).child("REC"))
-              .child(div().text_color(t.muted).child(time))
-              .child(div().text_color(t.dim).child(LABELS[this.state] ?? this.state)),
+            this.sending
+              ? div().font_semibold().text_color(t.foreground).child("Sending…")
+              : h_flex()
+                  .gap(8)
+                  .child(div().font_semibold().text_color(t.foreground).child("REC"))
+                  .child(div().text_color(t.muted).child(time))
+                  .child(div().text_color(t.dim).child(LABELS[this.state] ?? this.state)),
           )
           .when(!!this.last || !draft, (el) => el.child(div().truncate().text_color(t.dim).child(this.last ? `✓ ${this.last}` : hint)))
           .when(!!draft, (el) => el.child(div().max_h(54).overflow_hidden().text_color(t.foreground).child(draft)))
@@ -189,7 +233,7 @@ export class RecordingIndicator {
               .pt(2)
               .text_size(11)
               .text_color(t.dim)
-              .child([this.key ? `${formatKey(this.key)} stops` : "✕ stops", this.isAgent ? "⏎ sends and stops" : null].filter(Boolean).join("  ·  ")),
+              .child(this.sending ? "esc cancels" : ["⏎ sends", this.key ? `esc or ${formatKey(this.key)} stops` : "esc stops"].join("  ·  ")),
           ),
       )
       .child(

@@ -3,9 +3,9 @@
 Voice dictation into the focused terminal with a local Whisper model (macOS).
 Press ⌥/ and talk: a small floating window shows a pulsing red dot, ● REC, the
 elapsed time and a live draft of what you're saying, and each sentence is typed
-into the terminal that was focused when you started, followed by a space,
-never Enter. Press ⌥/ again to stop; in an agent, pressing Enter to send the
-prompt stops it too. A Settings tab picks the model, the shortcut and how
+into the terminal that was focused when you started, followed by a space.
+Press Enter to send what you said, or Esc (or ⌥/ again) to stop without
+sending. A Settings tab picks the model, the shortcut and how
 dictation behaves, and doubles as first-run Setup.
 
 ![Patou](preview.png)
@@ -13,12 +13,13 @@ dictation behaves, and doubles as first-run Setup.
 ## What you see
 
 **REC window** (a frameless floating window, `overlay.kind: "window"`, key
-`patou`, so it reopens where it was dragged; it never takes the keyboard):
+`patou`, so it reopens where it was dragged; it holds the keyboard for Enter and Esc):
 one row 420px wide, 12px/8px padding, 10px gap, rounded 10px, 1px `border`,
 `popover` background, 12px text.
 
 - Left: a 10px dot in `ansi1` (red), opacity looping 0.35 → 1 every 1200ms,
-  4px from the top.
+  4px from the top; after Enter, a 12px spinner in `working` instead, the
+  first line becomes "Sending…" alone and the footer "esc cancels".
 - Middle, a column with a 2px gap:
   - `REC` semibold `foreground`, then the time `m:ss` in `muted`, then the
     state in `dim`: Starting…, Loading model…, Listening, Finishing….
@@ -26,9 +27,8 @@ one row 420px wide, 12px/8px padding, 10px gap, rounded 10px, 1px `border`,
     anything is typed, "Speak, text goes to t7" (the terminal's address).
   - The live draft in `foreground`, at most 54px tall, only its last 160
     characters (prefixed with …).
-  - A footer in 11px `dim`: "⌥/ stops", with "  ·  ⏎ sends and stops" added
-    when the target terminal runs an agent. The key shown is the one bound in
-    keys.json, written with Mac symbols (⌃⌥⇧⌘ order).
+  - A footer in 11px `dim`: "⏎ sends  ·  esc or ⌥/ stops". The key shown is
+    the one bound in keys.json, written with Mac symbols (⌃⌥⇧⌘ order).
 - Right: a ✕ (6px/2px padding, rounded 4px, `dim`, hover `hover` background
   and `foreground` text) that stops dictation.
 - The OS window title becomes "● REC · Herdr" while it is open.
@@ -57,7 +57,10 @@ between sections, `background` color.
     to remove") for the installed model, "Download and use" for others, or a
     220px progress bar (6px, `accent` on `raised`), the percentage and
     "Cancel" while downloading; "Checking…" with a spinner while verifying;
-    errors in `ansi1` under the card with "Try again".
+    errors in `ansi1` under the card with "Try again". A clicked button
+    whose work takes time (Download, Cancel, Remove, Install, Test microphone)
+    turns `raised` with a 12px spinner before its label until the work ends;
+    Download keeps it until the progress bar shows.
   - **Shortcut:** the key in a pill ("⌥/") and "Change". Changing shows "Press
     the new shortcut…" with an `accent` border and "Cancel"; refusals and
     conflicts appear under it ("⇧⌘T is already used for tab.new. Use it for
@@ -73,7 +76,7 @@ between sections, `background` color.
   - A `dim` line: "Changes apply from the next time you start dictating."
   - **Remove:** "Remove Patou…", which expands to what gets deleted (with the
     model's size) and a red "Remove Patou" button and "Cancel".
-  - "Patou 1.0.0" in 11px `dim`.
+  - "Patou 1.1.0" in 11px `dim`.
 - Chips: 10px/4px padding, rounded 6px, 1px border; selected: `accent` border
   and `accent` at 13% background; others: `border` and `muted` text.
 
@@ -83,6 +86,13 @@ between sections, `background` color.
   opens the REC window, or closes it if open. Opening starts a Recording
   Session for the focused terminal (the Target Pane); closing it (shortcut or
   ✕) stops it: speech not typed yet is transcribed and typed first.
+- **Send:** Enter in the REC window shows the spinner and "Sending…" at
+  once, stops listening, waits (up to 30 s) for the remaining speech to be
+  typed, then presses Enter in the Target Pane and closes.
+  If typing takes longer, an error toast says so and Enter is not pressed.
+  Esc closes the window like the shortcut, also while finishing: Enter is then
+  not pressed. Enter or Esc while the model loads still types what was said.
+- Closing a session gives the keyboard back to the Target Pane.
 - With no terminal focused: a warning toast "Focus a terminal, then start
   dictating." and the window closes.
 - If Setup isn't complete (no model, or whisper.cpp/sox/hc missing), the
@@ -95,9 +105,9 @@ between sections, `background` color.
   keeps going to the Target Pane even if focus moves.
 - **Live draft:** every 0.5s of new audio, the utterance still being spoken is
   transcribed for the window only.
-- **Prompt Sent:** when the Target Pane runs an agent and its `turn` count goes
-  up, or it starts `working` (when it wasn't at the start), the session ends
-  at once without typing the rest.
+- **Prompt Sent:** when the prompt is sent from the terminal itself (the
+  Target Pane's `turn` count goes up, or it starts `working` when it wasn't
+  at the start), the session ends at once without typing the rest.
 - **Target closed:** the session ends with an error toast "The target terminal
   closed; dictation stopped."
 - **Errors** (model missing, server failed, recorder died) end the session with
@@ -109,6 +119,7 @@ between sections, `background` color.
 - **Model download:** runs in the background (closing Settings doesn't stop
   it), resumes an interrupted file, checks SHA-256, marks the model as
   installed, then deletes the other models as soon as no session uses them.
+  One download runs at a time: starting another stops the first.
 - **Microphone test:** records 3 s from the default input; peak below 0.001:
   "Only silence came through" + where to allow Herdr in Privacy & Security and
   an "Open Microphone settings" button; below 0.02: "Very quiet"; else "Your
@@ -139,6 +150,8 @@ between sections, `background` color.
 - herdr: `exec`, `focused`, `terminals` (`turn`, `status`), `panes` (find an
   open Settings tab by `mod`), `run` (`tab.select`, `tab.new`), `notify`,
   `closeOverlay(props().overlay)`, `setWindowTitle`, `readTextFile`,
+  `cx.focus_handle()` with `.track_focus` and `.on_key_down` (REC window
+  keys), `run("pane.focus")`,
   `writeTextFile` (keys.json with the old text as `expected`),
   `shared`/`setShared("patou.settings")`, `appHome`, `home`, `theme`.
   gpui-base: `h_flex`, `v_flex`, `Input`, `InputState`; gpui-kit `svg` with
@@ -169,6 +182,10 @@ between sections, `background` color.
   " ( )`. Type with `printf '%s' text; sleep 0.1; printf '\034'` piped into
   `script -q /dev/null sh -c 'stty cols C rows R; exec hc attach t7'`, with the
   pty sized like the target (else the pane is resized); Ctrl-\ detaches.
+  `hc attach` sometimes ignores Ctrl-\: kill it after 3 s, the text is out by
+  then. Enter is pressed with `hc keys <t> enter`.
+- Click handlers that await must run in `cx.spawn(async (cx) => …)`: a `cx`
+  kept across an `await` no longer redraws.
 - `whisper-stream` re-transcribes a sliding window and duplicates text; split
   utterances with sox instead.
 - In the non-interactive bash Recorder, background jobs ignore SIGINT: stop
@@ -196,15 +213,19 @@ between sections, `background` color.
   pausing types it there with a trailing space and no Enter; the draft shows
   while speaking.
 - ⌥/ again types the last words, then closes the window and restores volume.
-- In Claude Code, Enter sends the prompt and the window closes within a
-  second, typing nothing more.
+- Enter mid-sentence shows the spinner, types the last words, then sends the
+  prompt and closes the window. Esc closes it without sending.
+- In Claude Code, sending the prompt from the terminal closes the window
+  within a second, typing nothing more.
 - With no model installed, ⌥/ opens the Settings tab with the Setup card.
+- One click on "Download and use" shows the spinner, then the progress bar,
+  also right after another download finished.
 - Downloading Small shows progress, survives closing the tab, and leaves only
   `ggml-small.en.bin` and `current` in the models folder.
 - With Large Turbo installed, the Language section appears and French speech
   with "French" selected comes out in French.
 - Changing the shortcut to ⌃⌥D updates keys.json (backup present) and the REC
-  footer shows "⌃⌥D stops"; ⌥E is refused.
+  footer shows "esc or ⌃⌥D stops"; ⌥E is refused.
 - Test microphone reports "Your voice came through" when speaking.
 - Remove Patou leaves no `~/.local/share/patou`, `~/.local/state/patou`,
   `mods/patou` or `mod.open:patou` binding.

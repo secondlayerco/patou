@@ -19,8 +19,11 @@ _Avoid_: chunk, segment, phrase
 **Flush**
 On stopping, transcribing and delivering whatever speech has been captured but not yet delivered, before the Recording Session ends. Skipped when the session ends because the user sent their prompt (see Prompt Sent).
 
+**Send**
+Pressing Enter in the Recording Indicator: the Recording Session stops, a Flush runs, then Patou presses Enter in the Target Pane.
+
 **Prompt Sent**
-The moment the Target Pane's agent receives the user's prompt (they pressed Enter). It ends the Recording Session immediately, without a Flush.
+The moment the Target Pane's agent receives a prompt the user sent from the terminal themselves, not through Send. It ends the Recording Session immediately, without a Flush.
 _Avoid_: submit, enter pressed
 
 **Recording Indicator**
