@@ -57,7 +57,10 @@ between sections, `background` color.
     to remove") for the installed model, "Download and use" for others, or a
     220px progress bar (6px, `accent` on `raised`), the percentage and
     "Cancel" while downloading; "Checking…" with a spinner while verifying;
-    errors in `ansi1` under the card with "Try again".
+    errors in `ansi1` under the card with "Try again". A clicked button
+    whose work takes time (Download, Cancel, Remove, Install, Test microphone)
+    turns `raised` with a 12px spinner before its label until the work ends;
+    Download keeps it until the progress bar shows.
   - **Shortcut:** the key in a pill ("⌥/") and "Change". Changing shows "Press
     the new shortcut…" with an `accent` border and "Cancel"; refusals and
     conflicts appear under it ("⇧⌘T is already used for tab.new. Use it for
@@ -215,6 +218,8 @@ between sections, `background` color.
 - In Claude Code, sending the prompt from the terminal closes the window
   within a second, typing nothing more.
 - With no model installed, ⌥/ opens the Settings tab with the Setup card.
+- One click on "Download and use" shows the spinner, then the progress bar,
+  also right after another download finished.
 - Downloading Small shows progress, survives closing the tab, and leaves only
   `ggml-small.en.bin` and `current` in the models folder.
 - With Large Turbo installed, the Language section appears and French speech

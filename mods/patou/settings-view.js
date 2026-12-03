@@ -322,6 +322,7 @@ export class SettingsPanel {
   async startDownload(id, cx) {
     if (this.downloading()) return;
     const m = MODELS[id];
+    const before = this.download?.pid; // the status file still describes the previous download
     this.message = null;
     this.download = { model: id, state: "downloading", alive: true, received: 0 };
     cx.notify();
@@ -329,6 +330,11 @@ export class SettingsPanel {
     const r = await exec("/bin/sh", ["-c", 'nohup "$0" "$@" </dev/null >/dev/null 2>&1 &', script, id, MODEL_BASE_URL + m.file, m.sha256, modelPath(id)]);
     if (r.code !== 0) this.message = r.stderr.trim() || "Could not start the download.";
     await this.refresh();
+    // Wait for download.sh to write its own status: the previous one would bring the button back.
+    for (let i = 0; i < 50 && r.code === 0 && (!this.download || this.download.pid === before); i++) {
+      await exec("sleep", ["0.1"]);
+      await this.refresh();
+    }
     cx.notify();
   }
 
@@ -354,8 +360,28 @@ export class SettingsPanel {
 
   // --- Rendering ------------------------------------------------------------
 
-  button(id, label, onClick, { primary = false, disabled = false } = {}) {
+  // work: onClick is async; the button shows a spinner from the click until it is done.
+  button(id, label, onClick, { primary = false, disabled = false, work = false } = {}) {
     const t = theme();
+    if (this.clicked === id) {
+      return h_flex().id(id).px(10).py(4).gap(6).items_center().rounded(6).text_size(12).flex_none().bg(t.raised).text_color(t.dim)
+        .child(svg(SPINNER).size(12).text_color(t.working).spin(900))
+        .child(label);
+    }
+    const click = !work
+      ? onClick
+      : (cx) => {
+          this.clicked = id;
+          cx.notify();
+          cx.spawn(async (cx) => {
+            try {
+              await onClick(cx);
+            } finally {
+              this.clicked = null;
+              cx.notify();
+            }
+          });
+        };
     return div()
       .id(id)
       .px(10)
@@ -366,7 +392,7 @@ export class SettingsPanel {
       .when(primary && !disabled, (el) => el.bg(t.solid).text_color(t.solid_foreground))
       .when(!primary && !disabled, (el) => el.bg(t.raised).text_color(t.foreground).hover((s) => s.bg(t.hover)))
       .when(disabled, (el) => el.bg(t.raised).text_color(t.dim))
-      .when(!disabled, (el) => el.cursor_pointer().on_click((_e, cx) => onClick(cx)))
+      .when(!disabled, (el) => el.cursor_pointer().on_click((_e, cx) => click(cx)))
       .child(label);
   }
 
@@ -429,23 +455,28 @@ export class SettingsPanel {
                 .child(div().w(BAR).h(6).rounded(3).bg(t.raised).child(div().h_full().rounded(3).bg(t.accent).w(Math.round(BAR * frac))))
                 .child(div().w(36).text_size(12).text_color(t.muted).child(`${Math.floor(frac * 100)}%`)),
         )
-        .child(this.button(`cancel-${id}`, "Cancel", (cx) => cx.spawn(async (cx) => this.cancelDownload(cx))));
+        .child(this.button(`cancel-${id}`, "Cancel", (cx) => this.cancelDownload(cx), { work: true }));
     } else if (installed) {
       right = h_flex()
         .gap(8)
         .items_center()
         .child(div().text_size(12).text_color(t.ansi2).child("✓ In use"))
         .child(
-          this.button(`remove-${id}`, this.confirmRemove ? "Click again to remove" : "Remove", (cx) => {
-            if (this.confirmRemove) return cx.spawn(async (cx) => this.remove(id, cx));
-            this.confirmRemove = true;
-            cx.notify();
-          }),
+          this.button(
+            `remove-${id}`,
+            this.confirmRemove ? "Click again to remove" : "Remove",
+            (cx) => {
+              if (this.confirmRemove) return this.remove(id, cx);
+              this.confirmRemove = true;
+            },
+            { work: true },
+          ),
         );
     } else {
-      right = this.button(`get-${id}`, failed ? "Try again" : this.installed ? "Download and use" : "Download", (cx) => cx.spawn(async (cx) => this.startDownload(id, cx)), {
+      right = this.button(`get-${id}`, failed ? "Try again" : this.installed ? "Download and use" : "Download", (cx) => this.startDownload(id, cx), {
         primary: !this.installed && id === "medium.en",
         disabled: busy,
+        work: true,
       });
     }
 
@@ -516,7 +547,7 @@ export class SettingsPanel {
           .child(
             this.brew?.running
               ? h_flex().gap(6).items_center().text_size(12).text_color(t.muted).child(svg(SPINNER).size(12).text_color(t.working).spin(900)).child("Installing… this can take a few minutes.")
-              : this.button("brew", failed ? "Try again" : "Install with Homebrew", (cx) => cx.spawn(async (cx) => this.installPrograms(cx)), { primary: true }),
+              : this.button("brew", failed ? "Try again" : "Install with Homebrew", (cx) => this.installPrograms(cx), { primary: true, work: true }),
           )
           .child(div().text_size(12).text_color(t.dim).child(`or run: ${command}`)),
       )
@@ -539,7 +570,7 @@ export class SettingsPanel {
               .text_color(t.foreground)
               .child(div().w(8).h(8).rounded(4).bg(t.ansi1))
               .child(`Say something… ${Math.max(1, Math.ceil((m.until - Date.now()) / 1000))}`)
-          : this.button("mic-test", m ? "Test again" : "Test microphone", (cx) => cx.spawn(async (cx) => this.testMic(cx)), { disabled: !ready }),
+          : this.button("mic-test", m ? "Test again" : "Test microphone", (cx) => this.testMic(cx), { disabled: !ready, work: true }),
       );
     const say = (color, text) => div().text_size(12).text_color(color).child(text);
     let result = null;

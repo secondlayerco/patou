@@ -74,6 +74,7 @@ for _ in $(seq 1 43200); do
     if pgrep -f "whisper-server -m $f" >/dev/null; then left=1; else rm -f "$f"; fi
   done
   ((left)) || break
-  sleep 2
+  sleep 2 &
+  wait $! # so a newer download's TERM stops this at once
 done
 exit 0
