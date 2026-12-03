@@ -113,7 +113,7 @@ export const modelPath = (id) => `${modelsDir()}/${MODELS[id].file}`;
 export async function installedModel() {
   const r = await exec("/bin/sh", ["-c", 'cd "$1" 2>/dev/null || exit 0; cat current 2>/dev/null; echo; echo ---; ls', "sh", modelsDir()]);
   const [head, list] = r.stdout.split("---");
-  const files = new Set(list.split("\n").filter(Boolean));
+  const files = new Set((list ?? "").split("\n").filter(Boolean));
   const current = head.trim();
   if (MODELS[current] && files.has(MODELS[current].file)) return current;
   return Object.keys(MODELS).find((id) => files.has(MODELS[id].file)) ?? null;
