@@ -429,7 +429,7 @@ export class SettingsPanel {
                 .child(div().w(BAR).h(6).rounded(3).bg(t.raised).child(div().h_full().rounded(3).bg(t.accent).w(Math.round(BAR * frac))))
                 .child(div().w(36).text_size(12).text_color(t.muted).child(`${Math.floor(frac * 100)}%`)),
         )
-        .child(this.button(`cancel-${id}`, "Cancel", (cx) => this.cancelDownload(cx)));
+        .child(this.button(`cancel-${id}`, "Cancel", (cx) => cx.spawn(async (cx) => this.cancelDownload(cx))));
     } else if (installed) {
       right = h_flex()
         .gap(8)
@@ -437,13 +437,13 @@ export class SettingsPanel {
         .child(div().text_size(12).text_color(t.ansi2).child("✓ In use"))
         .child(
           this.button(`remove-${id}`, this.confirmRemove ? "Click again to remove" : "Remove", (cx) => {
-            if (this.confirmRemove) return this.remove(id, cx);
+            if (this.confirmRemove) return cx.spawn(async (cx) => this.remove(id, cx));
             this.confirmRemove = true;
             cx.notify();
           }),
         );
     } else {
-      right = this.button(`get-${id}`, failed ? "Try again" : this.installed ? "Download and use" : "Download", (cx) => this.startDownload(id, cx), {
+      right = this.button(`get-${id}`, failed ? "Try again" : this.installed ? "Download and use" : "Download", (cx) => cx.spawn(async (cx) => this.startDownload(id, cx)), {
         primary: !this.installed && id === "medium.en",
         disabled: busy,
       });
@@ -516,7 +516,7 @@ export class SettingsPanel {
           .child(
             this.brew?.running
               ? h_flex().gap(6).items_center().text_size(12).text_color(t.muted).child(svg(SPINNER).size(12).text_color(t.working).spin(900)).child("Installing… this can take a few minutes.")
-              : this.button("brew", failed ? "Try again" : "Install with Homebrew", (cx) => this.installPrograms(cx), { primary: true }),
+              : this.button("brew", failed ? "Try again" : "Install with Homebrew", (cx) => cx.spawn(async (cx) => this.installPrograms(cx)), { primary: true }),
           )
           .child(div().text_size(12).text_color(t.dim).child(`or run: ${command}`)),
       )
@@ -539,7 +539,7 @@ export class SettingsPanel {
               .text_color(t.foreground)
               .child(div().w(8).h(8).rounded(4).bg(t.ansi1))
               .child(`Say something… ${Math.max(1, Math.ceil((m.until - Date.now()) / 1000))}`)
-          : this.button("mic-test", m ? "Test again" : "Test microphone", (cx) => this.testMic(cx), { disabled: !ready }),
+          : this.button("mic-test", m ? "Test again" : "Test microphone", (cx) => cx.spawn(async (cx) => this.testMic(cx)), { disabled: !ready }),
       );
     const say = (color, text) => div().text_size(12).text_color(color).child(text);
     let result = null;

@@ -112,7 +112,17 @@ send() { # send <bytes>: exactly these bytes, as if typed
   rows=$(target_field "$info" rows)
   { printf '%s' "$1"; sleep 0.1; printf '\034'; } | # 0.1 s lets the text go out before detaching
     script -q /dev/null /bin/sh -c 'stty cols "$1" rows "$2"; exec "$3" attach "$4"' \
-      sh "${cols:-80}" "${rows:-24}" "$HC" "$TARGET" >/dev/null 2>&1
+      sh "${cols:-80}" "${rows:-24}" "$HC" "$TARGET" >/dev/null 2>&1 &
+  local p=$! i
+  # hc attach sometimes ignores ctrl+\ and would block the recorder forever; the text is out by then.
+  for ((i = 0; i < 30; i++)); do
+    kill -0 "$p" 2>/dev/null || { wait "$p"; return; }
+    sleep 0.1
+  done
+  pkill -P "$p" 2>/dev/null
+  kill "$p" 2>/dev/null
+  wait "$p" 2>/dev/null
+  return 0
 }
 
 deliver() { send "$1 "; } # an Utterance, then a space; never Enter
@@ -248,7 +258,7 @@ duck
 
 until curl -s -o /dev/null "http://127.0.0.1:$PORT/"; do
   kill -0 "$SERVER" 2>/dev/null || fail "whisper-server stopped: $(tail -n 3 "$SESSION/server.log" | tr '\n' ' ')"
-  [[ -f "$SESSION/stop" ]] && break
+  [[ -f "$SESSION/discard" ]] && break # a plain stop still waits: what was said is typed first
   sleep 0.2
 done
 status listening

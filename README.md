@@ -3,9 +3,8 @@
 Voice dictation for the [Herdr](https://herdr.dev) desktop app, with a Whisper
 model that runs on your Mac. Press ⌥/ (Option-/) and talk: what you say is
 typed into the terminal that was focused, a sentence at a time, while a small
-window shows ● REC and a live draft. Press ⌥/ again to stop. Patou never
-presses Enter. In an agent (Claude Code, Codex…), pressing Enter to send your
-prompt also stops dictation.
+window shows ● REC and a live draft. Press Enter to send what you said, or
+Esc (or ⌥/ again) to stop without sending.
 
 ![Patou](preview.png)
 
@@ -17,8 +16,8 @@ soon as it's transcribed.
 Before you add it, so you know:
 
 - **Runs programs:** `whisper-server` (whisper.cpp) to transcribe, `rec` and
-  `sox` to record, `hc` (Herdr's own) to type into the terminal, `osascript`
-  to lower and restore the sound volume, `brew` if you ask Setup to install
+  `sox` to record, `hc` (Herdr's own) to type into the terminal and press
+  Enter when you send, `osascript` to lower and restore the sound volume, `brew` if you ask Setup to install
   the programs, `curl` to download the model, and `open` when you click
   "Open Microphone settings" or "Open brew.sh".
 - **Uses the network** only to download the speech model you pick, from
@@ -56,12 +55,16 @@ its **Setup**:
 3. Talk. Each time you pause (0.8 s by default), that stretch of speech is
    typed, followed by a space. Text keeps going to the same terminal even if
    you focus another one.
-4. Press ⌥/ again (from anywhere) or click ✕. What you were still saying is
-   typed before it stops.
+4. Press Enter to send: Patou stops listening, types what you were still
+   saying, then presses Enter in the terminal.
+5. Or press Esc, ⌥/ again (from anywhere) or click ✕ to stop without sending.
+   What you were still saying is typed before it stops.
 
-In an agent, pressing Enter to send your prompt ends dictation at once: speech
-not typed yet is dropped, since it would land in the agent's next prompt. In a
-plain shell, Enter doesn't stop dictation.
+The REC window holds the keyboard while it is open, so Enter and Esc reach
+Patou. To type in the terminal while dictating, click it first. If you then
+send an agent's prompt from the terminal yourself, dictation ends at once:
+speech not typed yet is dropped, since it would land in the agent's next
+prompt.
 
 While you dictate, music and videos are lowered to 10% of their volume, and
 restored once the last words are typed (unless you changed the volume in the
@@ -122,7 +125,8 @@ By hand: delete `~/.config/herdr-app/mods/patou`, `~/.local/share/patou` and
   utterance, split at pauses; the local `whisper-server` transcribes each
   finished file once (typed) and the one still being recorded every half
   second (the draft). It types by attaching to the terminal (`hc attach`
-  through a pseudo-terminal sized like it): `hc send` would press Enter.
+  through a pseudo-terminal sized like it): `hc send` would press Enter. Enter
+  in the REC window is pressed with `hc keys`, once the last words are typed.
 - `download.sh`, `install-programs.sh`, `remove.sh`: the background jobs behind
   Settings.
 

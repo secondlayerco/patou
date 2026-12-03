@@ -28,10 +28,20 @@ status() {
 
 cancel() {
   [[ -n "$CURL" ]] && kill "$CURL" 2>/dev/null
-  rm -f "$FILE.part" "$STATUS"
+  rm -f "$FILE.part"
+  grep -qx "pid=$$" "$STATUS" 2>/dev/null && rm -f "$STATUS" # a newer download may own it by now
   exit 0
 }
 trap cancel TERM INT
+
+# One download at a time: two writing the same .part corrupt it. The newest click wins.
+if [[ -f "$STATUS" ]]; then
+  old=$(sed -n 's/^pid=//p' "$STATUS")
+  if [[ -n "$old" && "$old" != "$$" ]] && kill -0 "$old" 2>/dev/null; then
+    kill -TERM "$old" 2>/dev/null
+    for _ in $(seq 1 50); do kill -0 "$old" 2>/dev/null || break; sleep 0.1; done
+  fi
+fi
 
 mkdir -p "$DIR"
 status downloading
@@ -55,7 +65,9 @@ status done
 
 # Delete the other Models once no session uses them (a session started
 # before the switch keeps its Model until it ends). Gives up after a day.
+# Stops when another switch has happened since: that download cleans up then.
 for _ in $(seq 1 43200); do
+  [[ "$(cat "$DIR/current" 2>/dev/null)" == "$ID" ]] || break
   left=0
   for f in "$DIR"/*.bin; do
     [[ -e "$f" && "$f" != "$FILE" ]] || continue
